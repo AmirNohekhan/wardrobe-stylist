@@ -52,6 +52,34 @@ def show_photo(item, width="stretch"):
         st.caption("(no photo)")
 
 
+# Head-to-toe order for the outfit board
+BOARD_ORDER = {
+    "Hat / Scarf / Gloves": 0, "Outerwear": 1, "Suit": 2, "Blazer / Sport coat": 2,
+    "Knitwear": 3, "Shirt": 4, "T-shirt / Polo": 4, "Tie": 5, "Pocket square": 5,
+    "Watch": 6, "Bag": 6, "Belt": 7, "Trousers": 8, "Jeans": 8, "Shorts": 8,
+    "Socks": 9, "Shoes": 10, "Other": 6,
+}
+
+
+def outfit_board(pairs):
+    """pairs: list of (item, outfit_entry). Shows the pieces stacked head to toe."""
+    pairs = sorted(pairs, key=lambda p: BOARD_ORDER.get(p[0].get("category"), 6))
+    with st.container(border=True):
+        for it, o in pairs:
+            pic, txt = st.columns([2, 3], vertical_alignment="center")
+            with pic:
+                if it.get("photo") and (db.BASE_DIR / it["photo"]).exists():
+                    st.image(str(db.BASE_DIR / it["photo"]), width=200)
+                else:
+                    st.markdown(
+                        "<div style='width:200px;height:120px;border:1px dashed #999;border-radius:8px;"
+                        "display:flex;align-items:center;justify-content:center;color:#888'>no photo</div>",
+                        unsafe_allow_html=True)
+            with txt:
+                st.markdown(f"**{o.get('role', it['category']).capitalize()}**  \n{it['name']}")
+                st.caption(o.get("why", ""))
+
+
 def item_form(prefix: str, init: dict):
     """Render item fields. Returns dict of values (call inside st.form)."""
     c1, c2 = st.columns(2)
@@ -124,17 +152,14 @@ def page_outfit():
     st.write(res.get("summary", ""))
     if res.get("invalid_ids"):
         st.caption(f"Ignored items the model made up: {res['invalid_ids']}")
-    cols = st.columns(4)
-    for n, o in enumerate(res["outfit"]):
-        it = by_id[o["item_id"]]
-        with cols[n % 4]:
-            show_photo(it)
-            st.markdown(f"**{o['role'].capitalize()}**: {it['name']}")
-            st.caption(o["why"])
-    if res.get("styling_tips"):
-        st.subheader("How to wear it")
-        for t in res["styling_tips"]:
-            st.markdown(f"- {t}")
+    board, notes = st.columns([3, 2])
+    with board:
+        outfit_board([(by_id[o["item_id"]], o) for o in res["outfit"]])
+    with notes:
+        if res.get("styling_tips"):
+            st.subheader("How to wear it")
+            for t in res["styling_tips"]:
+                st.markdown(f"- {t}")
     if res.get("swaps"):
         st.subheader("Swaps")
         for w in res["swaps"]:
