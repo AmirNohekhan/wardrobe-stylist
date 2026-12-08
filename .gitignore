@@ -1,0 +1,13 @@
+# personal data: wardrobe database, photos, settings
+data/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
