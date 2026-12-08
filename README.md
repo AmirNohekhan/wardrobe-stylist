@@ -14,7 +14,7 @@ Nothing leaves your computer. No API keys, no payment.
 1. Get the code. Either download the ZIP (GitHub: green **Code** button → Download ZIP, then
    right-click → Extract All in File Explorer), or in PowerShell:
    ```powershell
-   git clone <repo-url> $HOME\Apps\wardrobe-app
+   git clone https://github.com/AmirNohekhan/wardrobe-stylist $HOME\Apps\wardrobe-app
    ```
 2. In File Explorer, open the folder and double-click **`setup.bat`**.
 
