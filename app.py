@@ -312,9 +312,11 @@ def page_settings():
         host = c1.text_input("Ollama address", S["ollama_host"])
         ctx = c2.number_input("Context window (tokens)", 4096, 131072, int(S["num_ctx"]), step=4096)
         auto = st.checkbox("Auto-tag photos as soon as they are uploaded", S.get("auto_tag", True))
+        gpu = st.checkbox("Use the graphics card (GPU)", S.get("use_gpu", True),
+                          help="Untick if you get CUDA errors. The CPU is slower but always works.")
         if st.form_submit_button("Save", type="primary"):
             S.update(profile=profile, vision_model=vision.strip(), text_model=text.strip(),
-                     ollama_host=host.strip(), num_ctx=int(ctx), auto_tag=auto)
+                     ollama_host=host.strip(), num_ctx=int(ctx), auto_tag=auto, use_gpu=gpu)
             save_settings(S)
             st.success("Saved.")
     if st.button("Test connection to Ollama"):

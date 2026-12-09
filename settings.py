@@ -11,6 +11,7 @@ DEFAULTS = {
     "text_model": "qwen3:8b",
     "num_ctx": 16384,
     "auto_tag": True,
+    "use_gpu": True,
     "profile": (
         "Style: old money / quiet classic. Navy, grey, camel, olive, cream, brown leather. "
         "Natural fabrics (wool, flannel, oxford cloth, cashmere, suede). No loud logos.\n"

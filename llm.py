@@ -38,6 +38,9 @@ def _chat(s, model, messages, schema, temperature=0.5):
         format=schema,
         options={"temperature": temperature, "num_ctx": int(s["num_ctx"])},
     )
+    if not s.get("use_gpu", True):
+        kwargs["options"]["num_gpu"] = 0  # run on the CPU only
+
     try:
         # Turn off "thinking" for models that have it (qwen3 etc.); it slows answers down.
         resp = c.chat(think=False, **kwargs)
