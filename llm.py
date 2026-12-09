@@ -9,7 +9,7 @@ import re
 
 from ollama import Client
 
-from db import CATEGORIES, SEASONS, item_line
+from db import CATEGORIES, SEASONS
 
 
 class LLMError(Exception):
@@ -159,7 +159,9 @@ OUTFIT_SCHEMA = {
 }
 
 STYLIST_SYSTEM = """You are a personal stylist with deep knowledge of classic menswear.
-You dress one client using ONLY the clothes in his wardrobe list. Each wardrobe line starts with #ID.
+You dress one client using ONLY the clothes in his wardrobe list. Each wardrobe line starts with #ID,
+then category, name, color, pattern, material, fit, formality (F1 lounge/athletic ... F5 formal),
+seasons (Sp, Su, Fa, Wi), condition if not Good, and a short note.
 
 Client profile:
 {profile}
@@ -178,8 +180,33 @@ Rules:
 - Write plainly. No hype."""
 
 
+SEASON_ABBR = {"Spring": "Sp", "Summer": "Su", "Fall": "Fa", "Winter": "Wi"}
+
+
+def compact_line(it):
+    """Short one-line description so the whole wardrobe fits in the model's context window.
+    Keeps every item; drops the long pairing notes, keeping only their first sentence."""
+    seasons = ",".join(SEASON_ABBR.get(x.strip(), x.strip())
+                       for x in (it.get("seasons") or "").split(",") if x.strip())
+    note = (it.get("notes") or "").split(". ")[0].strip()
+    if len(note) > 90:
+        note = note[:87] + "..."
+    parts = [
+        f"#{it['id']}", it.get("category") or "", it.get("name") or "",
+        it.get("primary_color") or "",
+        it.get("pattern") if it.get("pattern") and not str(it["pattern"]).startswith("solid") else "",
+        (it.get("material") or "").split("(")[0].strip(),
+        it.get("fit") or "",
+        f"F{it['formality']}" if it.get("formality") else "",
+        seasons,
+        it["condition"] if it.get("condition") not in (None, "", "Good") else "",
+        note,
+    ]
+    return " | ".join(p for p in parts if p)
+
+
 def _wardrobe_text(items):
-    return "\n".join(item_line(it) for it in items)
+    return "\n".join(compact_line(it) for it in items)
 
 
 def _history_text(history, items_by_id):
