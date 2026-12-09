@@ -117,67 +117,82 @@ def tag_photo(s, image_bytes: bytes):
 
 # ---------------------------------------------------------------- outfits
 
-OUTFIT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "summary": {"type": "string"},
-        "outfit": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "item_id": {"type": "integer"},
-                    "role": {"type": "string"},
-                    "why": {"type": "string"},
-                },
-                "required": ["item_id", "role", "why"],
-            },
-        },
-        "styling_tips": {"type": "array", "items": {"type": "string"}},
-        "swaps": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "item_id": {"type": "integer"},
-                    "instead_of_item_id": {"type": "integer"},
-                    "when": {"type": "string"},
-                },
-                "required": ["item_id", "instead_of_item_id", "when"],
-            },
-        },
-        "missing_items": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"item": {"type": "string"}, "why": {"type": "string"}},
-                "required": ["item", "why"],
-            },
-        },
-    },
-    "required": ["summary", "outfit", "styling_tips", "swaps", "missing_items"],
-}
+# Each slot only accepts IDs from these categories (enforced by the JSON schema),
+# so a small model cannot put sneakers in "socks" or invent IDs.
+SLOTS = [
+    # key, label, categories, required, extra test
+    ("outerwear", "Outerwear", ["Outerwear"], False, lambda it: "vest" not in (it.get("subcategory") or "").lower()),
+    ("layer", "Layer", ["Blazer / Sport coat", "Knitwear", "Suit", "Outerwear"], False,
+     lambda it: it["category"] != "Outerwear" or "vest" in (it.get("subcategory") or "").lower()),
+    ("top", "Top", ["Shirt", "T-shirt / Polo"], True, None),
+    ("bottom", "Bottoms", ["Trousers", "Jeans", "Shorts"], True, None),
+    ("shoes", "Shoes", ["Shoes"], True, None),
+    ("belt", "Belt", ["Belt"], False, None),
+    ("socks", "Socks", ["Socks"], False, None),
+    ("tie", "Tie", ["Tie"], False, None),
+    ("accessory", "Accessory", ["Watch", "Bag", "Hat / Scarf / Gloves", "Pocket square"], False, None),
+]
 
-STYLIST_SYSTEM = """You are a personal stylist with deep knowledge of classic menswear.
-You dress one client using ONLY the clothes in his wardrobe list. Each wardrobe line starts with #ID,
-then category, name, color, pattern, material, fit, formality (F1 lounge/athletic ... F5 formal),
-seasons (Sp, Su, Fa, Wi), condition if not Good, and a short note.
+
+def _slot_items(items):
+    out = {}
+    for key, label, cats, required, test in SLOTS:
+        ids = [it["id"] for it in items if it["category"] in cats and (test is None or test(it))]
+        if ids:
+            out[key] = (label, required, ids)
+    return out
+
+
+def _outfit_schema(slot_items, all_ids):
+    props = {}
+    for key, (label, required, ids) in slot_items.items():
+        props[key] = {
+            "type": "object",
+            "properties": {
+                "item_id": {"type": "integer", "enum": ids if required else [0] + ids},
+                "why": {"type": "string", "maxLength": 140},
+            },
+            "required": ["item_id", "why"],
+        }
+    props["summary"] = {"type": "string", "maxLength": 300}
+    props["styling_tips"] = {"type": "array", "items": {"type": "string", "maxLength": 160},
+                             "minItems": 2, "maxItems": 4}
+    props["swaps"] = {
+        "type": "array", "maxItems": 3,
+        "items": {"type": "object", "properties": {
+            "slot": {"type": "string", "enum": list(slot_items)},
+            "item_id": {"type": "integer", "enum": all_ids},
+            "when": {"type": "string", "maxLength": 120}},
+            "required": ["slot", "item_id", "when"]},
+    }
+    props["missing_items"] = {
+        "type": "array", "maxItems": 3,
+        "items": {"type": "object", "properties": {
+            "item": {"type": "string", "maxLength": 80}, "why": {"type": "string", "maxLength": 140}},
+            "required": ["item", "why"]},
+    }
+    return {"type": "object", "properties": props, "required": list(props)}
+
+
+STYLIST_SYSTEM = """You are a personal stylist. You dress one client using ONLY the clothes in his wardrobe.
+The wardrobe is grouped by slot. Each line: #ID | category | name | color | pattern | material | fit |
+formality (F1 athletic/lounge, F2 casual, F3 smart casual, F4 business, F5 formal) | seasons (Sp Su Fa Wi) |
+condition if not Good | short note.
 
 Client profile:
 {profile}
 
-Rules:
-- Build a complete head-to-toe outfit: outerwear if the weather calls for it, jacket/knit layer if appropriate,
-  shirt or top, trousers, belt (match leather to shoes), socks, shoes, and accessories (tie, watch, bag, scarf) when they fit the occasion.
-- Every item_id in "outfit" and "swaps" MUST be an ID from the wardrobe list. Never invent items or IDs.
-- If the occasion needs something he does not own, leave it out of "outfit" and list it in "missing_items"
-  with a short reason. Keep missing_items empty if nothing important is missing.
-- "role" is the slot (e.g. "outerwear", "shirt", "shoes"). "why" is one short sentence.
-- styling_tips: 2 to 5 concrete tips (tucking, sleeve and cuff length, tie knot, shoe/belt matching, rolling sleeves, etc.),
-  taking his fit notes into account.
-- swaps: up to 3 alternatives from his wardrobe for a different mood or weather.
-- Respect weather and formality. Avoid repeating the exact outfits listed as recently worn when another good option exists.
-- Write plainly. No hype."""
+How to answer:
+- Fill each slot with the #ID of ONE item from that slot's group. Use 0 for an optional slot you leave empty
+  (for example no outerwear in warm weather, no layer, or a slot whose group does not fit the occasion).
+- Pick items that suit the occasion's formality, the weather and the season, and that go together in color.
+  Most items in one outfit should be within one formality level of each other.
+- For cold weather pick a real coat or warm jacket; keep technical/ski gear (F1-F2 shells, hiking items) for outdoor activities.
+- "why": one short sentence. "summary": one or two sentences to the client describing the look. Do not explain your reasoning.
+- styling_tips: 2-4 concrete tips (tucking, cuffs, belt/shoe match, layering), using his fit notes.
+- swaps: up to 3 alternatives, each for one slot, using an ID from that same slot's group.
+- missing_items: things he does not own that would improve this outfit (e.g. belt, knit, socks). Empty if none.
+- Avoid repeating a recently worn outfit when another good option exists. Write plainly."""
 
 
 SEASON_ABBR = {"Spring": "Sp", "Summer": "Su", "Fall": "Fa", "Winter": "Wi"}
@@ -205,8 +220,15 @@ def compact_line(it):
     return " | ".join(p for p in parts if p)
 
 
-def _wardrobe_text(items):
-    return "\n".join(compact_line(it) for it in items)
+def _wardrobe_text(items, slot_items=None):
+    if not slot_items:
+        return "\n".join(compact_line(it) for it in items)
+    by_id = {it["id"]: it for it in items}
+    blocks = []
+    for key, (label, required, ids) in slot_items.items():
+        head = f"[{key}] {label}" + ("" if required else " (optional, 0 = none)")
+        blocks.append(head + "\n" + "\n".join(compact_line(by_id[i]) for i in ids))
+    return "\n\n".join(blocks)
 
 
 def _history_text(history, items_by_id):
@@ -217,23 +239,35 @@ def _history_text(history, items_by_id):
     return "\n".join(lines) or "none"
 
 
-def _validate_outfit(data, valid_ids):
-    bad = []
-    outfit = []
-    for o in data.get("outfit", []):
-        if o.get("item_id") in valid_ids:
-            outfit.append(o)
-        else:
-            bad.append(o.get("item_id"))
-    data["outfit"] = outfit
-    data["swaps"] = [w for w in data.get("swaps", [])
-                     if w.get("item_id") in valid_ids and w.get("instead_of_item_id") in valid_ids]
-    return data, bad
+def _to_outfit(data, slot_items):
+    """Convert slot answers into the list format the app shows."""
+    outfit, chosen = [], {}
+    for key, (label, required, ids) in slot_items.items():
+        ans = data.get(key) or {}
+        iid = ans.get("item_id")
+        if iid in ids:
+            outfit.append({"item_id": iid, "role": label, "why": ans.get("why", "")})
+            chosen[key] = iid
+    swaps = []
+    for w in data.get("swaps", []):
+        slot = w.get("slot")
+        if slot in slot_items and w.get("item_id") in slot_items[slot][2] and slot in chosen \
+                and w["item_id"] != chosen[slot]:
+            swaps.append({"item_id": w["item_id"], "instead_of_item_id": chosen[slot], "when": w.get("when", "")})
+    return {
+        "summary": data.get("summary", ""),
+        "outfit": outfit,
+        "styling_tips": data.get("styling_tips", []),
+        "swaps": swaps,
+        "missing_items": data.get("missing_items", []),
+        "invalid_ids": [],
+    }
 
 
 def recommend_outfit(s, items, history, occasion, dress_code, weather, notes, avoid_ids=()):
-    valid_ids = {it["id"] for it in items}
     items_by_id = {it["id"]: it for it in items}
+    slot_items = _slot_items(items)
+    schema = _outfit_schema(slot_items, sorted(items_by_id))
     request = (
         f"Occasion: {occasion}\nDress code: {dress_code}\nWeather: {weather or 'not given'}\n"
         f"Extra notes: {notes or 'none'}\n"
@@ -244,22 +278,11 @@ def recommend_outfit(s, items, history, occasion, dress_code, weather, notes, av
     messages = [
         {"role": "system", "content": STYLIST_SYSTEM.format(profile=s["profile"])},
         {"role": "user", "content": (
-            f"WARDROBE:\n{_wardrobe_text(items)}\n\n"
+            f"WARDROBE:\n{_wardrobe_text(items, slot_items)}\n\n"
             f"RECENTLY WORN:\n{_history_text(history, items_by_id)}\n\n{request}")},
     ]
-    data = _chat(s, s["text_model"], messages, OUTFIT_SCHEMA, temperature=0.6)
-    data, bad = _validate_outfit(data, valid_ids)
-    if bad or not data["outfit"]:
-        # one correction round
-        messages += [
-            {"role": "assistant", "content": json.dumps(data)},
-            {"role": "user", "content": (
-                f"These IDs do not exist: {bad}. Use only IDs from the WARDROBE list and answer again.")},
-        ]
-        data = _chat(s, s["text_model"], messages, OUTFIT_SCHEMA, temperature=0.3)
-        data, bad = _validate_outfit(data, valid_ids)
-    data["invalid_ids"] = bad
-    return data
+    data = _chat(s, s["text_model"], messages, schema, temperature=0.6)
+    return _to_outfit(data, slot_items)
 
 
 # ---------------------------------------------------------------- gaps
