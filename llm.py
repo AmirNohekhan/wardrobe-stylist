@@ -134,12 +134,25 @@ SLOTS = [
 ]
 
 
-def _slot_items(items):
+def _temperature_f(weather):
+    """Read a temperature like '40 F', '38°F', '5C' or '75 degrees' from the weather text."""
+    m = re.search(r"(-?\d+(?:\.\d+)?)\s*(?:°|deg(?:rees)?)?\s*([cCfF])?\b", weather or "")
+    if not m:
+        return None
+    t = float(m.group(1))
+    return t * 9 / 5 + 32 if (m.group(2) or "").lower() == "c" else t
+
+
+def _slot_items(items, temp_f=None):
     out = {}
+    cold = temp_f is not None and temp_f <= 55
+    hot = temp_f is not None and temp_f >= 78
     for key, label, cats, required, test in SLOTS:
+        if hot and key in ("outerwear", "layer"):
+            continue
         ids = [it["id"] for it in items if it["category"] in cats and (test is None or test(it))]
         if ids:
-            out[key] = (label, required, ids)
+            out[key] = (label, required or (cold and key == "outerwear"), ids)
     return out
 
 
@@ -266,12 +279,15 @@ def _to_outfit(data, slot_items):
 
 def recommend_outfit(s, items, history, occasion, dress_code, weather, notes, avoid_ids=()):
     items_by_id = {it["id"]: it for it in items}
-    slot_items = _slot_items(items)
+    temp_f = _temperature_f(weather)
+    slot_items = _slot_items(items, temp_f)
     schema = _outfit_schema(slot_items, sorted(items_by_id))
     request = (
         f"Occasion: {occasion}\nDress code: {dress_code}\nWeather: {weather or 'not given'}\n"
         f"Extra notes: {notes or 'none'}\n"
     )
+    if temp_f is not None and temp_f <= 55:
+        request += "It is cold: choose a warm coat or jacket that suits the occasion's formality.\n"
     if avoid_ids:
         request += ("Give a DIFFERENT outfit from the last suggestion; avoid these IDs where reasonable: "
                     + ", ".join(f"#{i}" for i in avoid_ids) + "\n")
